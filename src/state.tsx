@@ -3,13 +3,27 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from './db';
 import { DEFAULT_SETTINGS } from './lib/repo';
 import { todayKey } from './lib/dates';
-import type { Entry, Food, FoodDraft, MealKey, Settings } from './types';
+import { applyMealLabels, type Entry, type Food, type FoodDraft, type MealKey, type PlanItem, type Settings } from './types';
 
 export type Tab = 'home' | 'history' | 'foods' | 'settings';
 
 export type SheetSpec =
-  | { type: 'add'; date: string; meal: MealKey }
-  | { type: 'amount'; food: Food | FoodDraft; date: string; meal: MealKey; entry?: Entry; closeAddOnSave?: boolean }
+  /** `pick`: en lugar de registrar, devuelve el alimento con su cantidad (para planes y recetas). */
+  | { type: 'add'; date: string; meal: MealKey; pick?: (it: PlanItem) => void; pickTitle?: string }
+  | {
+      type: 'amount';
+      food: Food | FoodDraft;
+      date: string;
+      meal: MealKey;
+      entry?: Entry;
+      closeAddOnSave?: boolean;
+      pick?: (it: PlanItem) => void;
+      initial?: { quantity: number; unitLabel: string };
+    }
+  | { type: 'planOption'; date: string; meal: MealKey; optionId: string }
+  | { type: 'planEditor' }
+  | { type: 'recipeForm'; food?: Food }
+  | { type: 'calculator' }
   | { type: 'foodForm'; food?: Food; prefill?: Partial<FoodDraft>; note?: string; next?: (f: Food) => SheetSpec }
   | { type: 'tags' }
   | { type: 'scanner'; onCode: (code: string) => void }
@@ -58,7 +72,11 @@ export const useApp = () => {
 export function AppProvider({ children }: { children: ReactNode }) {
   const stored = useLiveQuery(() => db.settings.get('app'), []);
   const settings = useMemo<Settings>(
-    () => ({ ...DEFAULT_SETTINGS, ...stored, goals: { ...DEFAULT_SETTINGS.goals, ...stored?.goals } }),
+    () => {
+      const s = { ...DEFAULT_SETTINGS, ...stored, goals: { ...DEFAULT_SETTINGS.goals, ...stored?.goals } };
+      applyMealLabels(s.mealLabels);
+      return s;
+    },
     [stored],
   );
 

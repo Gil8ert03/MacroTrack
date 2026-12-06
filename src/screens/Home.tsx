@@ -5,7 +5,8 @@ import { MEALS, type Entry, type MealKey } from '../types';
 import { totalOf } from '../lib/nutrition';
 import { addDays } from '../lib/dates';
 import { fmtEnergy } from '../lib/format';
-import { copyMeal } from '../lib/repo';
+import { copyMeal, getPlan } from '../lib/repo';
+import { PlanChips } from './Plan';
 import { DateNav } from '../components/DateNav';
 import { CalorieCard, MacroCards } from '../components/Summary';
 import { EntryRow } from '../components/EntryRow';
@@ -17,7 +18,10 @@ export function Home() {
   const prevDay = addDays(homeDate, -1);
   const prevEntries = useLiveQuery(() => db.entries.where('date').equals(prevDay).toArray(), [prevDay]);
 
+  const plan = useLiveQuery(getPlan, []);
   const list = entries ?? [];
+  const planMeals = MEALS.filter((m) => (plan?.meals[m.key]?.length ?? 0) > 0);
+  const planDone = planMeals.filter((m) => list.some((e) => e.meal === m.key && e.plan)).length;
   const totals = totalOf(list);
   const byMeal = (k: MealKey) => list.filter((e) => e.meal === k);
 
@@ -41,7 +45,14 @@ export function Home() {
       <CalorieCard totals={totals} goals={settings.goals} />
       <MacroCards totals={totals} goals={settings.goals} />
 
-      <h2 className="section-title">Comidas del día</h2>
+      <div className="section-row">
+        <h2 className="section-title">Comidas del día</h2>
+        {planMeals.length > 0 && (
+          <span className={`plan-progress ${planDone === planMeals.length ? 'done' : ''}`}>
+            <Icon name="check" size={13} strokeWidth={3} /> Plan {planDone}/{planMeals.length}
+          </span>
+        )}
+      </div>
       {MEALS.map((m) => {
         const items = byMeal(m.key);
         // "Otros" solo aparece si tiene registros, para no saturar.
@@ -68,6 +79,9 @@ export function Home() {
                 <Icon name="plus" size={20} />
               </button>
             </header>
+            {(plan?.meals[m.key]?.length ?? 0) > 0 && (
+              <PlanChips date={homeDate} meal={m.key} options={plan!.meals[m.key]!} entries={items} />
+            )}
             {items.length > 0 && (
               <div className="entries">
                 {items.map((e) => (

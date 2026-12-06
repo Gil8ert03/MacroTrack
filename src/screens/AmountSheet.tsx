@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import { useApp } from '../state';
-import { MEALS, mealLabel, type Entry, type Food, type FoodDraft, type MealKey } from '../types';
+import { MEALS, mealLabel, type Entry, type Food, type FoodDraft, type MealKey, type PlanItem } from '../types';
 import { scale, unitOptions } from '../lib/nutrition';
 import { fmt2, fmtEnergy, fmtG, parseNum } from '../lib/format';
-import { deleteEntry, logFood, toggleFavorite, updateEntry } from '../lib/repo';
+import { deleteEntry, logFood, toPlanItem, toggleFavorite, updateEntry } from '../lib/repo';
 import { longDate, relativeLabel } from '../lib/dates';
 import { Sheet } from '../components/Sheet';
 import { Icon } from '../components/Icon';
@@ -24,6 +24,8 @@ export function AmountSheet({
   meal: initialMeal,
   entry,
   closeAddOnSave,
+  pick,
+  initial,
   z,
 }: {
   food: Food | FoodDraft;
@@ -31,6 +33,8 @@ export function AmountSheet({
   meal: MealKey;
   entry?: Entry;
   closeAddOnSave?: boolean;
+  pick?: (it: PlanItem) => void;
+  initial?: { quantity: number; unitLabel: string };
   z: number;
 }) {
   const { settings, closeSheet, closeSheets, toast, openSheet } = useApp();
@@ -40,6 +44,7 @@ export function AmountSheet({
 
   const defaultUnit = () => {
     if (entry) return options.find((o) => o.label === entry.unitLabel) ?? options[0];
+    if (initial) return options.find((o) => o.label === initial.unitLabel) ?? options[0];
     if (basis.baseUnit === 'g' && settings.weightUnit === 'oz') return options.find((o) => o.label === 'oz') ?? options[0];
     // Si hay una porción definida, se sugiere esa.
     const portion = options.find((o) => o.label.startsWith('porción'));
@@ -48,6 +53,7 @@ export function AmountSheet({
   const [unit, setUnit] = useState(defaultUnit);
   const [qtyText, setQtyText] = useState(() => {
     if (entry) return String(entry.quantity);
+    if (initial) return String(initial.quantity);
     if (unit.label === 'oz') return '1';
     if (unit.factor === 1 && (basis.baseUnit === 'g' || basis.baseUnit === 'ml')) return String(basis.baseAmount || 100);
     return '1';
@@ -86,7 +92,10 @@ export function AmountSheet({
     if (!valid || busy) return;
     setBusy(true);
     try {
-      if (entry) {
+      if (pick) {
+        pick(await toPlanItem(saved ?? food, qty, unit.label, baseQty));
+        closeSheets(closeAddOnSave ? 2 : 1);
+      } else if (entry) {
         await updateEntry(entry.id, { quantity: qty, unitLabel: unit.label, baseQty, meal });
         toast('Registro actualizado');
         closeSheet();
@@ -134,7 +143,7 @@ export function AmountSheet({
             </button>
           )}
           <button className="btn btn-primary grow" onClick={submit} disabled={!valid || busy}>
-            {entry ? 'Guardar cambios' : `Agregar a ${mealLabel(meal)}`}
+            {pick ? (initial ? 'Guardar cantidad' : 'Agregar') : entry ? 'Guardar cambios' : `Agregar a ${mealLabel(meal)}`}
           </button>
         </div>
       }
@@ -202,14 +211,14 @@ export function AmountSheet({
         </p>
       )}
 
-      <div className="label-sm">Comida</div>
-      <div className="chips wrap">
+      {!pick && <div className="label-sm">Comida</div>}
+      {!pick && <div className="chips wrap">
         {MEALS.map((m) => (
           <button key={m.key} className={`chip ${meal === m.key ? 'on' : ''}`} onClick={() => setMeal(m.key)}>
             {m.label}
           </button>
         ))}
-      </div>
+      </div>}
 
       <div className="preview card-flat" aria-live="polite">
         <div className="preview-kcal">
@@ -225,9 +234,11 @@ export function AmountSheet({
             </div>
           ))}
         </div>
-        <div className="preview-foot">
-          {rel ?? longDate(date)} · {mealLabel(meal)}
-        </div>
+        {!pick && (
+          <div className="preview-foot">
+            {rel ?? longDate(date)} · {mealLabel(meal)}
+          </div>
+        )}
       </div>
     </Sheet>
   );

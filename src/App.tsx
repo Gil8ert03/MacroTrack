@@ -8,6 +8,9 @@ import { AmountSheet } from './screens/AmountSheet';
 import { FoodForm } from './screens/FoodForm';
 import { ConfirmSheet, ScannerSheet, TagManager } from './screens/MiscSheets';
 import { Icon } from './components/Icon';
+import { PlanEditor, PlanOptionSheet } from './screens/Plan';
+import { CalculatorSheet } from './screens/Calculator';
+import { RecipeForm } from './screens/RecipeForm';
 import { mealForNow } from './lib/dates';
 
 const TABS: { key: Tab; label: string; icon: string }[] = [
@@ -46,9 +49,29 @@ export default function App() {
         const key = `${i}-${s.type}`;
         switch (s.type) {
           case 'add':
-            return <AddFood key={key} date={s.date} meal={s.meal} z={i} />;
+            return <AddFood key={key} date={s.date} meal={s.meal} onPick={s.pick} pickTitle={s.pickTitle} z={i} />;
           case 'amount':
-            return <AmountSheet key={key} food={s.food} date={s.date} meal={s.meal} entry={s.entry} closeAddOnSave={s.closeAddOnSave} z={i} />;
+            return (
+              <AmountSheet
+                key={key}
+                food={s.food}
+                date={s.date}
+                meal={s.meal}
+                entry={s.entry}
+                closeAddOnSave={s.closeAddOnSave}
+                pick={s.pick}
+                initial={s.initial}
+                z={i}
+              />
+            );
+          case 'planOption':
+            return <PlanOptionSheet key={key} date={s.date} meal={s.meal} optionId={s.optionId} z={i} />;
+          case 'planEditor':
+            return <PlanEditor key={key} z={i} />;
+          case 'recipeForm':
+            return <RecipeForm key={key} food={s.food} z={i} />;
+          case 'calculator':
+            return <CalculatorSheet key={key} z={i} />;
           case 'foodForm':
             return <FoodForm key={key} food={s.food} prefill={s.prefill} note={s.note} next={s.next} z={i} />;
           case 'tags':

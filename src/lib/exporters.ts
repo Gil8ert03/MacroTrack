@@ -39,3 +39,11 @@ export async function downloadCsv() {
   download(`macrotrack-registros-${stamp()}.csv`, csv, 'text/csv;charset=utf-8');
   return entries.length;
 }
+
+export async function downloadPlan() {
+  const { exportPlanFile } = await import('./repo');
+  const data = await exportPlanFile();
+  if (!data) return false;
+  download(`macrotrack-plan-${stamp()}.json`, JSON.stringify(data, null, 2), 'application/json');
+  return true;
+}

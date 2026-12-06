@@ -127,65 +127,97 @@ export function TagManager({ z }: { z: number }) {
 }
 
 /**
- * Escáner experimental con la API BarcodeDetector del navegador (Chrome para Android).
- * Solo se ofrece si el navegador la soporta.
+ * Escáner de códigos de barras con la cámara trasera.
+ * Usa BarcodeDetector cuando el navegador lo tiene (Chrome Android) y, si no (Safari en iPhone),
+ * la librería ZXing, que se descarga solo al abrir el escáner.
  */
 export function ScannerSheet({ onCode, z }: { onCode: (code: string) => void; z: number }) {
   const { closeSheet } = useApp();
   const video = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState('');
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    let stream: MediaStream | undefined;
-    let raf = 0;
     let stopped = false;
+    let stop = () => {};
+    const done = (code: string) => {
+      if (stopped) return;
+      stopped = true;
+      stop();
+      navigator.vibrate?.(60);
+      closeSheet();
+      onCode(code);
+    };
     (async () => {
       try {
-        const Detector = (window as any).BarcodeDetector;
-        const detector = new Detector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-        if (stopped) return;
         const v = video.current!;
-        v.srcObject = stream;
-        await v.play();
-        const tick = async () => {
-          if (stopped) return;
-          try {
-            const codes = await detector.detect(v);
-            if (codes.length) {
-              stopped = true;
-              closeSheet();
-              onCode(codes[0].rawValue);
-              return;
+        const Native = (window as any).BarcodeDetector;
+        if (Native) {
+          const detector = new Native({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+          const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+          if (stopped) return stream.getTracks().forEach((t) => t.stop());
+          v.srcObject = stream;
+          await v.play();
+          setReady(true);
+          let timer = 0;
+          stop = () => {
+            clearTimeout(timer);
+            stream.getTracks().forEach((t) => t.stop());
+          };
+          const tick = async () => {
+            if (stopped) return;
+            try {
+              const codes = await detector.detect(v);
+              if (codes.length) return done(codes[0].rawValue);
+            } catch {
+              /* cuadro sin datos */
             }
-          } catch {
-            /* frame sin datos */
-          }
-          raf = window.setTimeout(tick, 250);
-        };
-        tick();
+            timer = window.setTimeout(tick, 200);
+          };
+          tick();
+        } else {
+          const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([import('@zxing/browser'), import('@zxing/library')]);
+          if (stopped) return;
+          const hints = new Map();
+          hints.set(DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E]);
+          const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 150 });
+          const controls = await reader.decodeFromConstraints({ video: { facingMode: 'environment' }, audio: false }, v, (result) => {
+            if (result) done(result.getText());
+          });
+          stop = () => controls.stop();
+          if (stopped) stop();
+          else setReady(true);
+        }
       } catch (e: any) {
-        setError(e?.name === 'NotAllowedError' ? 'Permiso de cámara denegado.' : 'No se pudo iniciar la cámara en este dispositivo.');
+        setError(
+          e?.name === 'NotAllowedError'
+            ? 'Permiso de cámara denegado. En iPhone: Ajustes → Safari → Cámara → Permitir.'
+            : 'No se pudo iniciar la cámara en este dispositivo.',
+        );
       }
     })();
     return () => {
       stopped = true;
-      clearTimeout(raf);
-      stream?.getTracks().forEach((t) => t.stop());
+      stop();
     };
   }, [closeSheet, onCode]);
   return (
     <Sheet title="Escanear código" onClose={closeSheet} z={z}>
       {error ? (
         <div className="error-row">
-          <Icon name="alert" size={16} /> {error} Puedes escribir el código en el buscador.
+          <Icon name="alert" size={16} /> {error} También puedes escribir el número del código en el buscador.
         </div>
       ) : (
         <div className="scanner">
-          <video ref={video} playsInline muted />
+          <video ref={video} playsInline muted autoPlay />
           <div className="scanner-frame" />
+          {!ready && (
+            <div className="scanner-loading">
+              <span className="spinner" /> Abriendo cámara…
+            </div>
+          )}
         </div>
       )}
-      <p className="fine center">Apunta al código de barras del producto. Función experimental.</p>
+      <p className="fine center">Apunta al código de barras del producto. Se busca en Open Food Facts.</p>
     </Sheet>
   );
 }

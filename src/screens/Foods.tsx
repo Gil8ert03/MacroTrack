@@ -9,7 +9,7 @@ import { FoodRow } from '../components/FoodRow';
 import { Icon } from '../components/Icon';
 import { sortLocal } from './AddFood';
 
-type View = 'all' | 'fav' | 'mine' | 'freq';
+type View = 'all' | 'fav' | 'mine' | 'recipes' | 'freq';
 
 export function Foods() {
   const { openSheet, homeDate } = useApp();
@@ -24,6 +24,7 @@ export function Foods() {
     if (view === 'fav') l = l.filter((f) => f.favorite);
     if (view === 'mine') l = l.filter((f) => f.source === 'custom');
     if (view === 'freq') l = l.filter((f) => f.useCount > 0);
+    if (view === 'recipes') l = l.filter((f) => !!f.recipe);
     if (tagSel.length) l = l.filter((f) => tagSel.every((t) => f.tags.includes(t)));
     if (view === 'freq') return l.sort((a, b) => b.useCount - a.useCount);
     return l.sort((a, b) => (view === 'all' ? norm(a.name).localeCompare(norm(b.name)) : sortLocal(a, b)));
@@ -35,9 +36,14 @@ export function Foods() {
     <div className="screen">
       <header className="top">
         <h1>Alimentos</h1>
-        <button className="btn btn-primary sm" onClick={() => openSheet({ type: 'foodForm' })}>
-          <Icon name="plus" size={16} /> Nuevo
-        </button>
+        <div className="foot-row">
+          <button className="btn btn-ghost sm" onClick={() => openSheet({ type: 'recipeForm' })}>
+            <Icon name="plus" size={16} /> Receta
+          </button>
+          <button className="btn btn-primary sm" onClick={() => openSheet({ type: 'foodForm' })}>
+            <Icon name="plus" size={16} /> Alimento
+          </button>
+        </div>
       </header>
 
       <div className="searchbar">
@@ -50,16 +56,17 @@ export function Foods() {
         )}
       </div>
 
-      <div className="seg seg-full">
+      <div className="chips">
         {(
           [
             ['all', 'Todos'],
             ['fav', 'Favoritos'],
             ['mine', 'Propios'],
+            ['recipes', 'Recetas'],
             ['freq', 'Frecuentes'],
           ] as [View, string][]
         ).map(([k, l]) => (
-          <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>
+          <button key={k} className={`chip ${view === k ? 'on' : ''}`} onClick={() => setView(k)}>
             {l}
           </button>
         ))}
@@ -89,7 +96,7 @@ export function Foods() {
           <FoodRow
             key={f.id}
             food={f}
-            onClick={() => openSheet({ type: 'foodForm', food: f })}
+            onClick={() => openSheet(f.recipe ? { type: 'recipeForm', food: f } : { type: 'foodForm', food: f })}
             onStar={() => toggleFavorite(f)}
             trailing={
               <button

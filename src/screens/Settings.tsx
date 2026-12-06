@@ -8,6 +8,7 @@ import { requestPersistence } from '../db';
 import { resolveUsdaKey, searchUSDA, ENV_USDA_KEY } from '../api/usda';
 import { canInstall, isIOS, isStandalone, onInstallChange, promptInstall } from '../lib/install';
 import { Icon } from '../components/Icon';
+import { MealNamesGroup, PlanGroup } from './PlanSettings';
 import type { Goals, Settings as S } from '../types';
 
 function Group({ icon, title, children }: { icon: string; title: string; children: ReactNode }) {
@@ -129,6 +130,8 @@ export function Settings() {
         <h1>Ajustes</h1>
       </header>
 
+      <PlanGroup Group={Group} />
+
       <Group icon="target" title="Metas diarias">
         <p className="fine">Valores iniciales solo ilustrativos. Ajústalos a tus propios objetivos.</p>
         <div className="goal-grid">
@@ -166,6 +169,9 @@ export function Settings() {
         <button className="btn btn-primary full" onClick={saveGoals} disabled={!dirty}>
           {dirty ? 'Guardar metas' : 'Metas guardadas'}
         </button>
+        <button className="btn btn-ghost full" onClick={() => openSheet({ type: 'calculator' })}>
+          <Icon name="target" size={16} /> Calcular y comparar mis metas
+        </button>
       </Group>
 
       <Group icon="palette" title="Apariencia">
@@ -179,6 +185,8 @@ export function Settings() {
           onChange={(theme) => set({ theme })}
         />
       </Group>
+
+      <MealNamesGroup Group={Group} />
 
       <Group icon="ruler" title="Unidades">
         <div className="set-row">
@@ -223,7 +231,7 @@ export function Settings() {
             <a href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noreferrer">
               solicítala aquí
             </a>{' '}
-            y llega por correo. Se guarda solo en este dispositivo.
+            y llega por correo. Se guarda solo en este dispositivo: no forma parte del código, ni de GitHub, ni de la página publicada, ni de tus respaldos.
           </p>
           <div className="key-row">
             <input

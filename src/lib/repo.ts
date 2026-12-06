@@ -1,5 +1,5 @@
 import { db, uid } from '../db';
-import type { Entry, Food, FoodDraft, MealKey, Settings } from '../types';
+import type { DietPlan, Entry, Food, FoodDraft, FoodSnap, MealKey, PlanItem, PlanOption, Settings, WeightEntry } from '../types';
 import { cleanTag, norm } from './text';
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -11,6 +11,8 @@ export const DEFAULT_SETTINGS: Settings = {
   weightUnit: 'g',
   usdaApiKey: '',
 };
+
+export const DEFAULT_PROFILE = { sex: '' as const, age: 0, heightCm: 0, activity: 2, goal: 'maintain' as const, rate: 0.5, proteinPerKg: 1.8, fatPct: 25 };
 
 export async function getSettings(): Promise<Settings> {
   const s = await db.settings.get('app');
@@ -114,6 +116,25 @@ export async function allTags(): Promise<string[]> {
   return [...set].sort((a, b) => norm(a).localeCompare(norm(b)));
 }
 
+export const snap = (f: FoodSnap): FoodSnap => ({
+  name: f.name,
+  brand: f.brand,
+  baseAmount: f.baseAmount,
+  baseUnit: f.baseUnit,
+  kcal: f.kcal,
+  protein: f.protein,
+  carbs: f.carbs,
+  fat: f.fat,
+  measures: f.measures || [],
+  source: f.source,
+});
+
+/** Guarda (si hace falta) el alimento elegido y devuelve un PlanItem listo para planes y recetas. */
+export async function toPlanItem(food: Food | FoodDraft, quantity: number, unitLabel: string, baseQty: number): Promise<PlanItem> {
+  const saved = 'useCount' in food ? (food as Food) : (await findExisting(food)) ?? (await upsertFood(food));
+  return { foodId: saved.id, food: snap(saved), quantity, unitLabel, baseQty };
+}
+
 export interface LogInput {
   food: FoodDraft | Food;
   date: string;
@@ -138,18 +159,7 @@ export async function logFood(input: LogInput): Promise<Entry> {
       date: input.date,
       meal: input.meal,
       foodId: saved.id,
-      food: {
-        name: saved.name,
-        brand: saved.brand,
-        baseAmount: saved.baseAmount,
-        baseUnit: saved.baseUnit,
-        kcal: saved.kcal,
-        protein: saved.protein,
-        carbs: saved.carbs,
-        fat: saved.fat,
-        measures: saved.measures,
-        source: saved.source,
-      },
+      food: snap(saved),
       quantity: input.quantity,
       unitLabel: input.unitLabel,
       baseQty: input.baseQty,
@@ -186,14 +196,18 @@ export interface Backup {
   entries: Entry[];
   tags: { name: string; createdAt: number }[];
   settings: Settings | undefined;
+  plans?: DietPlan[];
+  weights?: WeightEntry[];
 }
 
 export async function exportAll(): Promise<Backup> {
-  const [foods, entries, tags, settings] = await Promise.all([
+  const [foods, entries, tags, settings, plans, weights] = await Promise.all([
     db.foods.toArray(),
     db.entries.toArray(),
     db.tags.toArray(),
     db.settings.get('app'),
+    db.plans.toArray(),
+    db.weights.toArray(),
   ]);
   // La clave de USDA no se incluye en el respaldo.
   return {
@@ -204,6 +218,8 @@ export async function exportAll(): Promise<Backup> {
     entries,
     tags,
     settings: settings ? { ...settings, usdaApiKey: '' } : undefined,
+    plans,
+    weights,
   };
 }
 
@@ -211,10 +227,12 @@ export async function importAll(data: Backup, mode: 'merge' | 'replace') {
   if (!data || data.app !== 'macrotrack' || !Array.isArray(data.foods) || !Array.isArray(data.entries)) {
     throw new Error('El archivo no es un respaldo válido de MacroTrack.');
   }
-  await db.transaction('rw', db.foods, db.entries, db.tags, db.settings, async () => {
+  await db.transaction('rw', [db.foods, db.entries, db.tags, db.settings, db.plans, db.weights], async () => {
     if (mode === 'replace') {
-      await Promise.all([db.foods.clear(), db.entries.clear(), db.tags.clear()]);
+      await Promise.all([db.foods.clear(), db.entries.clear(), db.tags.clear(), db.plans.clear(), db.weights.clear()]);
     }
+    if (data.plans?.length) await db.plans.bulkPut(data.plans);
+    if (data.weights?.length) await db.weights.bulkPut(data.weights);
     await db.foods.bulkPut(data.foods);
     await db.entries.bulkPut(data.entries);
     await db.tags.bulkPut(data.tags || []);
@@ -226,7 +244,109 @@ export async function importAll(data: Backup, mode: 'merge' | 'replace') {
 }
 
 export async function wipeAll() {
-  await db.transaction('rw', db.foods, db.entries, db.tags, db.settings, async () => {
-    await Promise.all([db.foods.clear(), db.entries.clear(), db.tags.clear(), db.settings.clear()]);
+  await db.transaction('rw', [db.foods, db.entries, db.tags, db.settings, db.plans, db.weights], async () => {
+    await Promise.all([db.foods.clear(), db.entries.clear(), db.tags.clear(), db.settings.clear(), db.plans.clear(), db.weights.clear()]);
   });
 }
+
+// ---------- Plan de alimentación ----------
+
+export const getPlan = () => db.plans.get('current');
+
+export async function savePlan(plan: DietPlan) {
+  await db.plans.put({ ...plan, id: 'current', updatedAt: Date.now() });
+}
+
+/** Modifica el plan guardado aplicando `fn` sobre una copia. */
+export async function updatePlan(fn: (p: DietPlan) => void) {
+  const cur = (await getPlan()) ?? { id: 'current' as const, name: 'Mi plan', meals: {}, updatedAt: 0 };
+  const copy: DietPlan = JSON.parse(JSON.stringify(cur));
+  fn(copy);
+  await savePlan(copy);
+}
+
+/** Marca una opción del plan como comida: reemplaza lo que se haya marcado antes en ese tiempo. */
+export async function markPlanOption(date: string, meal: MealKey, option: PlanOption, items: PlanItem[]) {
+  await db.transaction('rw', db.entries, db.foods, async () => {
+    const prev = await db.entries.where('[date+meal]').equals([date, meal]).filter((e) => !!e.plan).primaryKeys();
+    await db.entries.bulkDelete(prev);
+    const now = Date.now();
+    await db.entries.bulkAdd(
+      items.map((it, i) => ({
+        id: uid(),
+        date,
+        meal,
+        foodId: it.foodId,
+        food: it.food,
+        quantity: it.quantity,
+        unitLabel: it.unitLabel,
+        baseQty: it.baseQty,
+        createdAt: now + i,
+        plan: { optionId: option.id, label: option.label },
+      })),
+    );
+    for (const it of items) {
+      const f = await db.foods.get(it.foodId);
+      if (f) await db.foods.update(f.id, { useCount: (f.useCount || 0) + 1, lastUsed: now });
+    }
+  });
+}
+
+export async function unmarkPlan(date: string, meal: MealKey) {
+  const ids = await db.entries.where('[date+meal]').equals([date, meal]).filter((e) => !!e.plan).primaryKeys();
+  await db.entries.bulkDelete(ids);
+}
+
+/** Importa un plan exportado (archivo .json) con sus alimentos. */
+export interface PlanFile {
+  app: 'macrotrack-plan';
+  version: 1;
+  plan: DietPlan;
+  foods?: Food[];
+  mealLabels?: Partial<Record<MealKey, string>>;
+  weights?: WeightEntry[];
+  profile?: Partial<Settings['profile']>;
+}
+
+export async function importPlanFile(data: PlanFile) {
+  if (!data || data.app !== 'macrotrack-plan' || !data.plan?.meals) throw new Error('El archivo no es un plan de MacroTrack.');
+  await db.transaction('rw', [db.foods, db.plans, db.settings, db.weights], async () => {
+    // Si un alimento ya existe (mismo id u origen), se reutiliza y el plan apunta a él.
+    const idMap = new Map<string, string>();
+    for (const f of data.foods ?? []) {
+      const ex =
+        (await db.foods.get(f.id)) ??
+        (f.source !== 'custom' && f.sourceId ? await db.foods.where('[source+sourceId]').equals([f.source, f.sourceId]).first() : undefined);
+      if (ex) {
+        idMap.set(f.id, ex.id);
+        await db.foods.put({ ...f, id: ex.id, useCount: ex.useCount, lastUsed: ex.lastUsed, favorite: ex.favorite, tags: [...new Set([...ex.tags, ...f.tags])] });
+      } else await db.foods.put(f);
+    }
+    const plan: DietPlan = JSON.parse(JSON.stringify(data.plan));
+    Object.values(plan.meals).forEach((opts) =>
+      opts?.forEach((o) => o.components.forEach((c) => c.choices.forEach((ch) => ch.forEach((it) => (it.foodId = idMap.get(it.foodId) ?? it.foodId))))),
+    );
+    await savePlan(plan);
+    const cur = await getSettings();
+    const patch: Partial<Settings> = {};
+    if (data.mealLabels) patch.mealLabels = { ...cur.mealLabels, ...data.mealLabels };
+    if (data.profile) patch.profile = { ...DEFAULT_PROFILE, ...cur.profile, ...data.profile } as Settings['profile'];
+    await db.settings.put({ ...cur, ...patch, id: 'app' });
+    for (const w of data.weights ?? []) if (!(await db.weights.get(w.date))) await db.weights.put(w);
+  });
+}
+
+export async function exportPlanFile(): Promise<PlanFile | null> {
+  const plan = await getPlan();
+  if (!plan) return null;
+  const ids = new Set<string>();
+  Object.values(plan.meals).forEach((opts) => opts?.forEach((o) => o.components.forEach((c) => c.choices.forEach((ch) => ch.forEach((it) => ids.add(it.foodId))))));
+  const foods = (await db.foods.bulkGet([...ids])).filter((f): f is Food => !!f);
+  const s = await getSettings();
+  return { app: 'macrotrack-plan', version: 1, plan, foods, mealLabels: s.mealLabels };
+}
+
+// ---------- Peso ----------
+
+export const saveWeight = (date: string, kg: number) => db.weights.put({ date, kg, createdAt: Date.now() });
+export const deleteWeight = (date: string) => db.weights.delete(date);

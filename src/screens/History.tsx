@@ -12,6 +12,7 @@ import { DateNav } from '../components/DateNav';
 import { MacroCards, MACROS } from '../components/Summary';
 import { ProgressBar } from '../components/Progress';
 import { Icon } from '../components/Icon';
+import { WeightPanel } from './Weight';
 
 type Metric = 'kcal' | 'protein';
 
@@ -19,6 +20,7 @@ export function History() {
   const { settings, setTab, setHomeDate } = useApp();
   const [date, setDate] = useState(() => addDays(todayKey(), 0));
   const [metric, setMetric] = useState<Metric>('kcal');
+  const [view, setView] = useState<'food' | 'weight'>('food');
   const days = weekDays(date);
   const weekEntries = useLiveQuery(() => db.entries.where('date').between(days[0], days[6], true, true).toArray(), [days[0]]);
   const totalDays = useLiveQuery(async () => (await db.entries.orderBy('date').uniqueKeys()).length, []);
@@ -47,6 +49,15 @@ export function History() {
       <header className="top">
         <h1>Historial</h1>
       </header>
+      <div className="seg seg-full">
+        <button className={view === 'food' ? 'on' : ''} onClick={() => setView('food')}>
+          Alimentación
+        </button>
+        <button className={view === 'weight' ? 'on' : ''} onClick={() => setView('weight')}>
+          Peso
+        </button>
+      </div>
+      {view === 'weight' ? <WeightPanel /> : <>
 
       <section className="card">
         <div className="week-head">
@@ -167,6 +178,7 @@ export function History() {
           })}
         </>
       )}
+      </>}
     </div>
   );
 }

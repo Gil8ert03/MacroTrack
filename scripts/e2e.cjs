@@ -72,7 +72,7 @@ const usdaFixture = { foods: [{ fdcId: 171284, description: 'Yogurt, Greek, plai
 
   // Crear alimento propio con etiquetas y favorito desde Alimentos
   await page.click('.tab:has-text("Alimentos")');
-  await page.click('button:has-text("Nuevo")');
+  await page.click('.top button:has-text("Alimento")');
   await page.fill('input[placeholder^="p. ej. Yogurt"]', 'Huevo cocido');
   await page.locator('.seg button', { hasText: 'unidad' }).click();
   await page.fill('.base-amt', '1');

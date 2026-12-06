@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import { useApp } from '../state';
-import { MEALS, type Food, type MealKey } from '../types';
+import { MEALS, type Food, type MealKey, type PlanItem } from '../types';
+import { MX_FOODS, mxToDraft } from '../data/mexico';
 import { matches } from '../lib/text';
 import { toggleFavorite } from '../lib/repo';
 import { searchOFF, lookupBarcode, isBarcode } from '../api/openFoodFacts';
@@ -24,7 +25,19 @@ const IDLE: Remote = { status: 'idle', results: [] };
 export const sortLocal = (a: Food, b: Food) =>
   b.favorite - a.favorite || (b.useCount || 0) - (a.useCount || 0) || (b.lastUsed || 0) - (a.lastUsed || 0) || a.name.localeCompare(b.name);
 
-export function AddFood({ date, meal: initialMeal, z }: { date: string; meal: MealKey; z: number }) {
+export function AddFood({
+  date,
+  meal: initialMeal,
+  z,
+  onPick,
+  pickTitle,
+}: {
+  date: string;
+  meal: MealKey;
+  z: number;
+  onPick?: (it: PlanItem) => void;
+  pickTitle?: string;
+}) {
   const { openSheet, closeSheet, settings } = useApp();
   const [meal, setMeal] = useState<MealKey>(initialMeal);
   const [q, setQ] = useState('');
@@ -47,6 +60,13 @@ export function AddFood({ date, meal: initialMeal, z }: { date: string; meal: Me
   const mine = local.filter((f) => f.source === 'custom');
   const saved = local.filter((f) => f.source !== 'custom');
   const savedKeys = useMemo(() => new Set(foods.map((f) => `${f.source}:${f.sourceId}`)), [foods]);
+  const mx = useMemo(
+    () =>
+      q.trim().length < 2
+        ? []
+        : MX_FOODS.filter((m) => !savedKeys.has(`mx:${m.slug}`) && matches(q, m.name, m.brand, m.kw)).slice(0, 30),
+    [q, savedKeys],
+  );
   const fresh = (rs: SearchResult[]) => rs.filter((r) => !savedKeys.has(`${r.draft.source}:${r.draft.sourceId}`));
 
   useEffect(() => () => abort.current?.abort(), []);
@@ -107,13 +127,13 @@ export function AddFood({ date, meal: initialMeal, z }: { date: string; meal: Me
           type: 'foodForm',
           prefill: { ...food.draft, source: 'custom', sourceId: '' },
           note: 'La fuente no trae todos los valores nutricionales. Complétalos con la etiqueta del producto y se guardará como alimento propio.',
-          next: (f) => ({ type: 'amount', food: f, date, meal, closeAddOnSave: true }),
+          next: (f) => ({ type: 'amount', food: f, date, meal, closeAddOnSave: true, pick: onPick }),
         });
         return;
       }
-      openSheet({ type: 'amount', food: food.draft, date, meal, closeAddOnSave: true });
+      openSheet({ type: 'amount', food: food.draft, date, meal, closeAddOnSave: true, pick: onPick });
     } else {
-      openSheet({ type: 'amount', food, date, meal, closeAddOnSave: true });
+      openSheet({ type: 'amount', food, date, meal, closeAddOnSave: true, pick: onPick });
     }
   };
 
@@ -121,7 +141,7 @@ export function AddFood({ date, meal: initialMeal, z }: { date: string; meal: Me
     openSheet({
       type: 'foodForm',
       prefill: { name: isBarcode(q) ? '' : q.trim(), category: meal },
-      next: (f) => ({ type: 'amount', food: f, date, meal, closeAddOnSave: true }),
+      next: (f) => ({ type: 'amount', food: f, date, meal, closeAddOnSave: true, pick: onPick }),
     });
 
   const scan = () =>
@@ -136,7 +156,7 @@ export function AddFood({ date, meal: initialMeal, z }: { date: string; meal: Me
   const hasQuery = q.trim().length > 0;
   const recent = !hasQuery ? [...foods].filter((f) => f.lastUsed && !f.favorite).sort((a, b) => b.lastUsed - a.lastUsed).slice(0, 12) : [];
   const favs = !hasQuery ? foods.filter((f) => f.favorite).sort(sortLocal) : [];
-  const canBarcode = typeof window !== 'undefined' && 'BarcodeDetector' in window;
+  const canBarcode = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
   const rel = relativeLabel(date);
 
   const remoteSection = (title: string, r: Remote, extra?: React.ReactNode) => {
@@ -173,9 +193,9 @@ export function AddFood({ date, meal: initialMeal, z }: { date: string; meal: Me
   const usdaDemo = resolveUsdaKey(settings.usdaApiKey).isDemo;
 
   return (
-    <Sheet title="Agregar alimento" onClose={closeSheet} full z={z}>
+    <Sheet title={onPick ? pickTitle ?? 'Elegir alimento' : 'Agregar alimento'} onClose={closeSheet} full z={z}>
       <div className="add-top">
-        <div className="add-meta">
+        {!onPick && <div className="add-meta">
           <label className="meal-select">
             <span>Agregar a</span>
             <select value={meal} onChange={(e) => setMeal(e.target.value as MealKey)} aria-label="Comida">
@@ -188,7 +208,7 @@ export function AddFood({ date, meal: initialMeal, z }: { date: string; meal: Me
             <Icon name="down" size={14} />
           </label>
           <span className="add-date">{rel ?? longDate(date)}</span>
-        </div>
+        </div>}
         <form
           className="searchbar"
           onSubmit={(e) => {
@@ -310,6 +330,18 @@ export function AddFood({ date, meal: initialMeal, z }: { date: string; meal: Me
               </section>
             )}
             {mine.length === 0 && saved.length === 0 && filter !== 'all' && <div className="empty-row">Sin coincidencias en tus alimentos.</div>}
+
+            {filter === 'all' && mx.length > 0 && (
+              <section className="results-sec">
+                <h3 className="results-title">
+                  <Icon name="flame" size={15} /> Platillos, cadenas y básicos <span className="count">{mx.length}</span>
+                </h3>
+                {mx.map((m) => (
+                  <FoodRow key={m.slug} food={mxToDraft(m)} onClick={() => pick(mxToDraft(m) as any)} />
+                ))}
+                <p className="fine">Valores de referencia aproximados. Puedes corregirlos al guardarlos.</p>
+              </section>
+            )}
 
             {filter === 'all' && off.status === 'idle' && usda.status === 'idle' && (
               <button className="online-btn" onClick={() => runRemote(q)} disabled={q.trim().length < 2}>

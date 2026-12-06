@@ -1,11 +1,13 @@
 import Dexie, { type Table } from 'dexie';
-import type { Entry, Food, Settings, Tag } from './types';
+import type { DietPlan, Entry, Food, Settings, Tag, WeightEntry } from './types';
 
 export class MacroDB extends Dexie {
   foods!: Table<Food, string>;
   entries!: Table<Entry, string>;
   tags!: Table<Tag, string>;
   settings!: Table<Settings, string>;
+  plans!: Table<DietPlan, string>;
+  weights!: Table<WeightEntry, string>;
 
   constructor() {
     super('macrotrack');
@@ -14,6 +16,10 @@ export class MacroDB extends Dexie {
       entries: 'id, date, foodId, [date+meal]',
       tags: 'name',
       settings: 'id',
+    });
+    this.version(2).stores({
+      plans: 'id',
+      weights: 'date',
     });
   }
 }

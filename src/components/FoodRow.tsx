@@ -4,7 +4,7 @@ import { useApp } from '../state';
 import { MacroLine } from './Summary';
 import { Icon } from './Icon';
 
-const SRC: Record<string, string> = { custom: 'Propio', off: 'Open Food Facts', usda: 'USDA' };
+const SRC: Record<string, string> = { custom: 'Propio', off: 'Open Food Facts', usda: 'USDA', mx: 'Referencia' };
 
 const PLURAL: Record<string, string> = { unidad: 'unidades', 'porción': 'porciones' };
 export const baseLabel = (f: Pick<Food, 'baseAmount' | 'baseUnit'>) =>
