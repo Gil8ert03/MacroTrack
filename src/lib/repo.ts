@@ -1,6 +1,7 @@
 import { db, uid } from '../db';
 import type { DietPlan, Entry, Food, FoodDraft, FoodSnap, MealKey, PlanItem, PlanOption, Settings, WeightEntry } from '../types';
 import { cleanTag, norm } from './text';
+import { planDailyAverage } from './plan';
 
 export const DEFAULT_SETTINGS: Settings = {
   id: 'app',
@@ -253,8 +254,26 @@ export async function wipeAll() {
 
 export const getPlan = () => db.plans.get('current');
 
+/** Promedio diario del plan redondeado, listo para usarse como metas. */
+export function planGoals(plan: DietPlan | undefined) {
+  const a = planDailyAverage(plan);
+  if (!a || a.kcal <= 0) return null;
+  return { kcal: Math.round(a.kcal), protein: Math.round(a.protein), carbs: Math.round(a.carbs), fat: Math.round(a.fat) };
+}
+
+/** Usa el promedio del plan como metas y las mantiene sincronizadas con él. */
+export async function applyPlanGoals() {
+  const g = planGoals(await getPlan());
+  if (!g) return false;
+  await saveSettings({ goals: g, goalsFromPlan: true });
+  return true;
+}
+
 export async function savePlan(plan: DietPlan) {
   await db.plans.put({ ...plan, id: 'current', updatedAt: Date.now() });
+  const s = await getSettings();
+  const g = s.goalsFromPlan ? planGoals(plan) : null;
+  if (g) await db.settings.put({ ...s, goals: g, id: 'app' });
 }
 
 /** Modifica el plan guardado aplicando `fn` sobre una copia. */
@@ -331,6 +350,9 @@ export async function importPlanFile(data: PlanFile) {
     const patch: Partial<Settings> = {};
     if (data.mealLabels) patch.mealLabels = { ...cur.mealLabels, ...data.mealLabels };
     if (data.profile) patch.profile = { ...DEFAULT_PROFILE, ...cur.profile, ...data.profile } as Settings['profile'];
+    // Al importar un plan, las metas pasan a ser su promedio diario (se puede cambiar en Ajustes).
+    const g = planGoals(plan);
+    if (g) Object.assign(patch, { goals: g, goalsFromPlan: true });
     await db.settings.put({ ...cur, ...patch, id: 'app' });
     for (const w of data.weights ?? []) if (!(await db.weights.get(w.date))) await db.weights.put(w);
   });

@@ -61,7 +61,7 @@ export function Settings() {
 
   const saveGoals = async () => {
     if (!goalsValid) return;
-    await saveSettings({ goals: parsed });
+    await saveSettings({ goals: parsed, goalsFromPlan: false });
     toast('Metas guardadas');
   };
 
@@ -133,7 +133,11 @@ export function Settings() {
       <PlanGroup Group={Group} />
 
       <Group icon="target" title="Metas diarias">
-        <p className="fine">Valores iniciales solo ilustrativos. Ajústalos a tus propios objetivos.</p>
+        <p className="fine">
+          {settings.goalsFromPlan
+            ? 'Tomadas del promedio diario de tu plan; se actualizan solas si cambias el plan. Si las editas aquí, dejan de seguirlo.'
+            : 'Valores iniciales solo ilustrativos. Ajústalos a tus propios objetivos.'}
+        </p>
         <div className="goal-grid">
           <label className="field">
             <span>Calorías ({u})</span>

@@ -94,6 +94,8 @@ export interface Settings {
   usdaApiKey: string;
   mealLabels?: Partial<Record<MealKey, string>>;
   profile?: Profile;
+  /** Si es true, las metas diarias siguen el promedio del plan cargado. */
+  goalsFromPlan?: boolean;
 }
 
 export interface Tag {

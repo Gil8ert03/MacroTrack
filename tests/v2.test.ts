@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../src/db';
-import { importPlanFile, markPlanOption, unmarkPlan, upsertFood, wipeAll, type PlanFile } from '../src/lib/repo';
+import { importPlanFile, markPlanOption, saveSettings, updatePlan, unmarkPlan, upsertFood, wipeAll, type PlanFile } from '../src/lib/repo';
 import { optionNutrients, pickedItems, planDailyAverage } from '../src/lib/plan';
 import { calculate } from '../src/lib/calculator';
 import { MX_FOODS, mxToDraft } from '../src/data/mexico';
@@ -66,6 +66,16 @@ describe('plan', () => {
     expect((await db.foods.get(existing.id))!.tags).toContain('Casero');
     expect((await db.settings.get('app'))!.mealLabels!.desayuno).toBe('Pre-entreno');
     expect(planDailyAverage(plan)!.kcal).toBeGreaterThan(0);
+    // Las metas pasan a ser el promedio del plan y lo siguen al editarlo.
+    let st = (await db.settings.get('app'))!;
+    expect(st.goalsFromPlan).toBe(true);
+    expect(st.goals.kcal).toBe(Math.round(planDailyAverage(plan)!.kcal));
+    await updatePlan((p) => p.meals.desayuno!.push({ ...opt, id: 'o3', components: [opt.components[0]] }));
+    st = (await db.settings.get('app'))!;
+    expect(st.goals.kcal).toBe(Math.round(planDailyAverage(await db.plans.get('current'))!.kcal));
+    await saveSettings({ goalsFromPlan: false, goals: { kcal: 2000, protein: 100, carbs: 200, fat: 60 } });
+    await updatePlan((p) => p.meals.desayuno!.pop());
+    expect((await db.settings.get('app'))!.goals.kcal).toBe(2000);
   });
 });
 

@@ -2,7 +2,7 @@ import { useRef, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import { useApp } from '../state';
-import { getPlan, importPlanFile, saveSettings, type PlanFile } from '../lib/repo';
+import { applyPlanGoals, getPlan, importPlanFile, planGoals, saveSettings, type PlanFile } from '../lib/repo';
 import { planDailyAverage, planOptionCount } from '../lib/plan';
 import { downloadPlan } from '../lib/exporters';
 import { fmtEnergy } from '../lib/format';
@@ -17,6 +17,8 @@ export function PlanGroup({ Group }: { Group: (p: { icon: string; title: string;
   const count = planOptionCount(plan);
   const avg = planDailyAverage(plan);
   const u = settings.energyUnit;
+  const pg = planGoals(plan);
+  const synced = !!pg && !!settings.goalsFromPlan;
 
   const onFile = async (file: File) => {
     try {
@@ -30,7 +32,7 @@ export function PlanGroup({ Group }: { Group: (p: { icon: string; title: string;
         onConfirm: async () => {
           try {
             await importPlanFile(data);
-            toast('Plan importado');
+            toast(planGoals(data.plan) ? 'Plan importado · metas ajustadas al plan' : 'Plan importado');
           } catch (e: any) {
             toast(e?.message || 'No se pudo importar', { kind: 'error' });
           }
@@ -50,6 +52,18 @@ export function PlanGroup({ Group }: { Group: (p: { icon: string; title: string;
             {count} opciones · promedio ≈ {avg ? `${fmtEnergy(avg.kcal, u)} ${u}/día` : '–'}
           </span>
           {avg && <MacroLine n={avg} />}
+          {synced ? (
+            <span className="plan-goals-ok">
+              <Icon name="check" size={14} /> Tus metas diarias siguen este plan
+            </span>
+          ) : pg ? (
+            <button
+              className="btn btn-ghost full"
+              onClick={async () => (await applyPlanGoals()) && toast('Metas ajustadas al plan')}
+            >
+              Usar el plan como mis metas diarias
+            </button>
+          ) : null}
         </div>
       ) : (
         <p className="fine">

@@ -28,8 +28,8 @@ export function CalculatorSheet({ z }: { z: number }) {
     saveSettings({ profile: next });
   };
 
-  const apply = async (g: Goals, label: string) => {
-    await saveSettings({ goals: { kcal: Math.round(g.kcal), protein: Math.round(g.protein), carbs: Math.round(g.carbs), fat: Math.round(g.fat) } });
+  const apply = async (g: Goals, label: string, fromPlan = false) => {
+    await saveSettings({ goals: { kcal: Math.round(g.kcal), protein: Math.round(g.protein), carbs: Math.round(g.carbs), fat: Math.round(g.fat) }, goalsFromPlan: fromPlan });
     toast(`Metas actualizadas con ${label}`);
     closeSheet();
   };
@@ -180,7 +180,7 @@ export function CalculatorSheet({ z }: { z: number }) {
 
       <div className="btn-col">
         {planAvg && (
-          <button className="btn btn-primary" onClick={() => apply(planAvg, 'el promedio de tu plan')}>
+          <button className="btn btn-primary" onClick={() => apply(planAvg, 'el promedio de tu plan', true)}>
             Usar el promedio de mi plan
           </button>
         )}
