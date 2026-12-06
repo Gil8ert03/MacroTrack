@@ -71,14 +71,14 @@ describe('plan', () => {
 
 describe('calculadora', () => {
   it('Mifflin-St Jeor', () => {
-    const r = calculate({ sex: 'h', age: 30, heightCm: 182, activity: 2, goal: 'maintain', rate: 0.5, proteinPerKg: 2, fatPct: 25 }, 81.5)!;
-    expect(r.bmr).toBeCloseTo(10 * 81.5 + 6.25 * 182 - 150 + 5);
+    const r = calculate({ sex: 'h', age: 30, heightCm: 175, activity: 2, goal: 'maintain', rate: 0.5, proteinPerKg: 2, fatPct: 25 }, 78)!;
+    expect(r.bmr).toBeCloseTo(10 * 78 + 6.25 * 175 - 150 + 5);
     expect(r.tdee).toBeCloseTo(r.bmr * 1.55);
-    expect(r.goals.protein).toBeCloseTo(163);
+    expect(r.goals.protein).toBeCloseTo(156);
     expect(r.goals.protein * 4 + r.goals.carbs * 4 + r.goals.fat * 9).toBeCloseTo(r.goals.kcal);
   });
   it('déficit por kg/semana y datos incompletos', () => {
-    const base = { sex: 'h' as const, age: 30, heightCm: 182, activity: 2, rate: 0.5, proteinPerKg: 2, fatPct: 25 };
+    const base = { sex: 'h' as const, age: 30, heightCm: 175, activity: 2, rate: 0.5, proteinPerKg: 2, fatPct: 25 };
     const keep = calculate({ ...base, goal: 'maintain' }, 80)!;
     const lose = calculate({ ...base, goal: 'lose' }, 80)!;
     expect(keep.goals.kcal - lose.goals.kcal).toBeCloseTo(550);
